@@ -1,12 +1,13 @@
 package com.group7.emailscheduler.ui;
 
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.MatteBorder;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.event.MouseAdapter;
@@ -14,8 +15,11 @@ import java.awt.event.MouseEvent;
 import java.util.function.IntConsumer;
 
 /**
- * Fixed left sidebar: 64 px (logo + 4 icons with tooltips), smoothly widened to 225 px on hover
+ * Fixed left sidebar: 64 px (logo + 3 icons with tooltips), smoothly widened to 225 px on hover
  * to show the brand text and the page names. Width is interpolated by a javax.swing.Timer on the EDT.
+ *
+ * <p>Absolute layout, designed in WindowBuilder at the expanded width; {@link #doLayout} re-applies the
+ * bounds for the current animated width every frame.
  *
  * <p>No flicker between child buttons: moving from the sidebar onto a button fires mouseExited on the
  * sidebar, so an exit only collapses when the pointer is really outside the sidebar's bounds.
@@ -23,55 +27,87 @@ import java.util.function.IntConsumer;
 final class SidebarPanel extends JPanel {
     static final int COLLAPSED = 64, EXPANDED = 225;
     private static final int SHOW_TEXT_AT = 170; // labels appear once there is room for them
-    private static final VectorIcon.Kind[] ICONS = {
-        VectorIcon.Kind.SCHEDULER, VectorIcon.Kind.DSA, VectorIcon.Kind.HISTORY, VectorIcon.Kind.GUIDE };
 
-    private final String[] names;
-    private final FlatButton brand = new FlatButton(null, new VectorIcon(VectorIcon.Kind.BRAND, 36), Theme.PANEL);
-    private final JLabel brandName = Theme.label("Email Job Scheduler", Theme.BOLD, Theme.TEXT);
-    private final JLabel brandSub = Theme.label("Group 7", Theme.SMALL, Theme.MUTED);
+    private FlatButton brand;
+    private JLabel brandName;
+    private JLabel brandSub;
+    private FlatButton navScheduler;
+    private FlatButton navDsa;
+    private FlatButton navHistory;
     private final FlatButton[] nav;
     private final Timer anim = new Timer(12, e -> animate());
     private int width = COLLAPSED, target = COLLAPSED;
-    private boolean textShown;
+    private boolean textShown = true;
 
-    SidebarPanel(String[] names, IntConsumer onNavigate, Runnable onBrand) {
-        super(null); // positioned by hand in doLayout(), so the width can change every frame
-        this.names = names;
+    SidebarPanel(IntConsumer onNavigate, Runnable onBrand) {
         setBackground(Theme.PANEL);
-        setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Theme.BORDER));
+        setBorder(new MatteBorder(0, 0, 0, 1, Theme.BORDER));
+        setLayout(null);
 
-        brand.setBorder(Theme.pad(0, 0, 0, 0));
+        brand = new FlatButton(null, new VectorIcon(VectorIcon.Kind.BRAND, 36), Theme.PANEL);
+        brand.setBorder(new EmptyBorder(0, 0, 0, 0));
         brand.setToolTipText("Reload System: erase all jobs and restart at Day 1, Hour 8 (8:00 AM)");
-        brand.addActionListener(e -> onBrand.run());
         brand.getAccessibleContext().setAccessibleName("Reload System");
+        brand.addActionListener(e -> onBrand.run());
+        brand.setBounds(10, 12, 44, 44);
         add(brand);
+
+        brandName = new JLabel("Email Job Scheduler");
+        brandName.setFont(Theme.BOLD);
+        brandName.setForeground(Theme.TEXT);
+        brandName.setBounds(64, 14, 155, 20);
         add(brandName);
+
+        brandSub = new JLabel("Group 7");
+        brandSub.setFont(Theme.SMALL);
+        brandSub.setForeground(Theme.MUTED);
+        brandSub.setBounds(64, 34, 155, 18);
         add(brandSub);
 
-        nav = new FlatButton[names.length];
-        for (int i = 0; i < names.length; i++) {
-            FlatButton b = new FlatButton("", new VectorIcon(ICONS[i], 20), Theme.PANEL);
-            b.setHorizontalAlignment(SwingConstants.LEFT);
-            b.setIconTextGap(14);
-            b.setBorder(Theme.pad(0, 14, 0, 8)); // icon at x 8+14 = 22: centred in the 64 px rail
-            b.setForeground(Theme.MUTED);
-            b.setActiveColor(Theme.SELECTED_ROW);
-            b.setToolTipText(names[i]);
-            b.getAccessibleContext().setAccessibleName(names[i]);
-            int view = i;
-            b.addActionListener(e -> onNavigate.accept(view));
-            nav[i] = b;
-            add(b);
-        }
+        navScheduler = new FlatButton("Scheduler", new VectorIcon(VectorIcon.Kind.SCHEDULER, 20), Theme.PANEL);
+        navScheduler.setHorizontalAlignment(SwingConstants.LEFT);
+        navScheduler.setIconTextGap(14);
+        navScheduler.setBorder(new EmptyBorder(0, 14, 0, 8)); // icon at x 8+14 = 22: centred in the 64 px rail
+        navScheduler.setForeground(Theme.MUTED);
+        navScheduler.setActiveColor(Theme.SELECTED_ROW);
+        navScheduler.setToolTipText("Scheduler");
+        navScheduler.getAccessibleContext().setAccessibleName("Scheduler");
+        navScheduler.addActionListener(e -> onNavigate.accept(0));
+        navScheduler.setBounds(8, 80, 209, 42);
+        add(navScheduler);
 
+        navDsa = new FlatButton("Live DSA & Tools", new VectorIcon(VectorIcon.Kind.DSA, 20), Theme.PANEL);
+        navDsa.setHorizontalAlignment(SwingConstants.LEFT);
+        navDsa.setIconTextGap(14);
+        navDsa.setBorder(new EmptyBorder(0, 14, 0, 8));
+        navDsa.setForeground(Theme.MUTED);
+        navDsa.setActiveColor(Theme.SELECTED_ROW);
+        navDsa.setToolTipText("Live DSA & Tools");
+        navDsa.getAccessibleContext().setAccessibleName("Live DSA & Tools");
+        navDsa.addActionListener(e -> onNavigate.accept(1));
+        navDsa.setBounds(8, 130, 209, 42);
+        add(navDsa);
+
+        navHistory = new FlatButton("Activity History", new VectorIcon(VectorIcon.Kind.HISTORY, 20), Theme.PANEL);
+        navHistory.setHorizontalAlignment(SwingConstants.LEFT);
+        navHistory.setIconTextGap(14);
+        navHistory.setBorder(new EmptyBorder(0, 14, 0, 8));
+        navHistory.setForeground(Theme.MUTED);
+        navHistory.setActiveColor(Theme.SELECTED_ROW);
+        navHistory.setToolTipText("Activity History");
+        navHistory.getAccessibleContext().setAccessibleName("Activity History");
+        navHistory.addActionListener(e -> onNavigate.accept(2));
+        navHistory.setBounds(8, 180, 209, 42);
+        add(navHistory);
+
+        nav = new FlatButton[] { navScheduler, navDsa, navHistory };
         MouseAdapter hover = new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) { setTarget(EXPANDED); }
             @Override public void mouseExited(MouseEvent e) { if (!inside(e)) setTarget(COLLAPSED); }
         };
         for (JComponent c : new JComponent[] { this, brand, brandName, brandSub }) c.addMouseListener(hover);
         for (FlatButton b : nav) b.addMouseListener(hover);
-        applyWidth();
+        applyWidth(); // starts collapsed: hides the text designed at the expanded width
     }
 
     /** Highlights the active page. */
@@ -119,7 +155,7 @@ final class SidebarPanel extends JPanel {
             textShown = show;
             brandName.setVisible(show);
             brandSub.setVisible(show);
-            for (int i = 0; i < nav.length; i++) nav[i].setText(show ? names[i] : "");
+            for (int i = 0; i < nav.length; i++) nav[i].setText(show ? MainFrame.VIEWS[i] : "");
         }
         revalidate();
         repaint();

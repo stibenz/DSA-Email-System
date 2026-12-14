@@ -7,11 +7,13 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 
 /** Rounded badge label: tinted fill, coloured outline and text. Used for status pills and table badges. */
-class Pill extends JLabel {
+public class Pill extends JLabel {
     private Color color;
     private boolean solid;
 
-    Pill(String text, Color color) {
+    public Pill() { this("", Theme.MUTED); }
+
+    public Pill(String text, Color color) {
         super(text, SwingConstants.CENTER);
         setFont(Theme.SMALL_BOLD);
         setBorder(Theme.pad(3, 10, 3, 10));

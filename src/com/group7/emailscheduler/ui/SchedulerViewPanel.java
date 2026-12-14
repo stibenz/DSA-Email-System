@@ -5,18 +5,23 @@ import com.group7.emailscheduler.model.EmailJob;
 import com.group7.emailscheduler.model.JobStatus;
 import com.group7.emailscheduler.model.SimulationMetrics;
 
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
-import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListCellRenderer;
+import javax.swing.SwingConstants;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
@@ -33,141 +38,377 @@ final class SchedulerViewPanel extends JPanel {
     private static final String[] COLUMNS = { "Order", "ID", "Recipient", "Subject", "Category", "Priority", "Duration",
         "Schedule", "Dependency", "Status", "Rem", "Start", "Finish" };
     private static final int[] WIDTHS = { 100, 66, 170, 210, 112, 68, 72, 100, 92, 108, 56, 104, 104 };
-    private static final String[] SORTS = { "Execution Order (Next Up)", "Job ID", "Priority", "Schedule Hour" };
+    private static final String[] SORTS = { "Default Order", "Job ID", "Priority", "Schedule Hour" };
     private static final String[] SORT_KEYS = { "order", "id", "priority", "schedule" };
     private static final boolean[] SORT_ASC = { true, true, false, true };
     private static final String[] STATUSES = { "All", "PENDING", "READY", "RUNNING", "COMPLETED", "CANCELLED" };
-    private static final String[][] SAMPLES = {
-        { "juan.delacruz@school.edu.ph", "Enrollment confirmation for 2nd semester", "TRANSACTIONAL", "9", "1" },
-        { "parents@school.edu.ph", "Reminder: PTA meeting on Friday, 3:00 PM", "NEWSLETTER", "4", "2" },
-        { "accounting@school.edu.ph", "Tuition statement: balance due", "BILLING", "7", "2" },
-        { "maria.santos@gmail.com", "Follow-up: library book overdue", "FOLLOW_UP", "3", "1" },
-    };
 
     private final MainFrame frame;
     private final EmailSchedulerEngine engine;
 
-    private final JLabel[] metricValues = new JLabel[5];
-    private final JobFormPanel form = new JobFormPanel(4);
-    private final JLabel formMsg = Theme.label(" ", Theme.SMALL, Theme.GREEN);
-    private final FlatButton toggleForm = new FlatButton("Hide Form");
-    private final JPanel formBody = Theme.transparent(new BorderLayout(0, 6));
-    private final JPanel runningCard;
-    private final JLabel runTitle = Theme.label("Core idle", Theme.BOLD, Theme.MUTED);
-    private final JLabel runDetail = Theme.label(" ", Theme.SMALL, Theme.MUTED);
-    private final JProgressBar runProgress = new JProgressBar();
-    private final JLabel undoSize = Theme.label("Undo stack size: 0", Theme.SMALL, Theme.MUTED);
-    private int sampleIdx;
+    private final JLabel[] metricValues;
+    private JobFormPanel form;
+    private JLabel formMsg;
+    private FlatButton toggleForm;
+    private JPanel formBody;
+    private RoundPanel runningCard;
+    private JLabel runTitle;
+    private JLabel runDetail;
+    private JProgressBar runProgress;
+    private JLabel undoSize;
 
-    private final JTextField searchId = new JTextField(9);
-    private final JTextField searchSchedule = new JTextField(9);
-    private final JTextField searchName = new JTextField(12);
-    private final JComboBox<String> filterStatus = new JComboBox<>(STATUSES);
-    private final JComboBox<String> sortBy = new JComboBox<>(SORTS);
-    private final JLabel searchInfo = Theme.label(" ", Theme.SMALL, Theme.MUTED);
+    private JTextField searchId;
+    private JTextField searchSchedule;
+    private JTextField searchName;
+    private JComboBox<String> filterStatus;
+    private JComboBox<String> sortBy;
+    private JLabel searchInfo;
     private final int[] statusCounts = new int[STATUSES.length];
 
-    private final JLabel selInfo = Theme.label("Click a row to select a job.", Theme.BODY, Theme.MUTED);
-    private final FlatButton actRun = new FlatButton("Run", null, Theme.hex(0x166534));
-    private final FlatButton actDisable = new FlatButton("Disable");
-    private final FlatButton actEdit = new FlatButton("Edit");
-    private final FlatButton actDelete = new FlatButton("Delete", null, Theme.hex(0x7f1d1d));
+    private JLabel selInfo;
+    private FlatButton actRun;
+    private FlatButton actDisable;
+    private FlatButton actEdit;
+    private FlatButton actDelete;
 
-    private final JobTableModel model = new JobTableModel();
-    private final JTable table = new JTable(model) {
-        /** Fill the width while every column fits at its minimum; otherwise scroll sideways instead of clipping. */
-        @Override public boolean getScrollableTracksViewportWidth() {
-            int min = 0;
-            for (int i = 0; i < getColumnCount(); i++) min += getColumnModel().getColumn(i).getMinWidth();
-            return getParent() == null || getParent().getWidth() >= min;
-        }
-    };
+    private JobTableModel model;
+    private JobTable table;
     private String selectedId;
     private boolean updating; // true while the table is rebuilt, so the selection listener ignores it
 
     SchedulerViewPanel(MainFrame frame, EmailSchedulerEngine engine) {
-        super(new BorderLayout(0, 10));
         this.frame = frame;
         this.engine = engine;
         setBackground(Theme.BG);
-        setBorder(Theme.pad(12, 14, 10, 14));
+        setBorder(new EmptyBorder(12, 14, 10, 14));
+        setLayout(new BorderLayout(0, 10));
 
-        JPanel top = Theme.transparent(new BorderLayout(0, 10));
-        top.add(metrics(), BorderLayout.NORTH);
-        runningCard = Theme.card("Running Job", runningBody());
-        runningCard.setPreferredSize(new Dimension(300, 10));
-        JPanel row = Theme.transparent(new BorderLayout(10, 0));
-        row.add(Theme.card(null, formCard()), BorderLayout.CENTER);
-        row.add(runningCard, BorderLayout.EAST);
-        top.add(row, BorderLayout.CENTER);
+        JPanel top = new JPanel();
+        top.setOpaque(false);
+        top.setLayout(new BorderLayout(0, 10));
         add(top, BorderLayout.NORTH);
-        add(Theme.card("Job Dashboard", dashboard()), BorderLayout.CENTER);
-        updateActionBar();
-    }
 
-    // ------------------------------------------------------------------ building
+        // ---- summary counts
+        JPanel metrics = new JPanel();
+        metrics.setOpaque(false);
+        metrics.setLayout(new GridLayout(1, 5, 10, 0));
+        top.add(metrics, BorderLayout.NORTH);
 
-    private JComponent metrics() {
-        String[] names = { "Total jobs", "Pending", "Ready", "Completed", "Cancelled" };
-        JPanel p = Theme.transparent(new GridLayout(1, 5, 10, 0));
-        for (int i = 0; i < names.length; i++) {
-            metricValues[i] = Theme.label("0", Theme.TITLE, Theme.TEXT);
-            JPanel m = Theme.transparent(new BorderLayout());
-            m.add(Theme.label(names[i], Theme.SMALL, Theme.MUTED), BorderLayout.WEST);
-            m.add(metricValues[i], BorderLayout.EAST);
-            JPanel c = Theme.card(null, m);
-            c.setBorder(Theme.pad(8, 14, 8, 14));
-            p.add(c);
-        }
-        return p;
-    }
+        RoundPanel totalCard = new RoundPanel();
+        totalCard.setBorder(new EmptyBorder(8, 14, 8, 14));
+        totalCard.setLayout(new BorderLayout(0, 0));
+        metrics.add(totalCard);
 
-    private JComponent formCard() {
-        JPanel head = Theme.transparent(new BorderLayout());
-        head.add(Theme.label("Add Email Job", Theme.TITLE, Theme.TEXT), BorderLayout.WEST);
+        JLabel lblTotal = new JLabel("Total jobs");
+        lblTotal.setFont(Theme.SMALL);
+        lblTotal.setForeground(Theme.MUTED);
+        totalCard.add(lblTotal, BorderLayout.WEST);
+
+        JLabel totalValue = new JLabel("0");
+        totalValue.setFont(Theme.TITLE);
+        totalValue.setForeground(Theme.TEXT);
+        totalCard.add(totalValue, BorderLayout.EAST);
+
+        RoundPanel pendingCard = new RoundPanel();
+        pendingCard.setBorder(new EmptyBorder(8, 14, 8, 14));
+        pendingCard.setLayout(new BorderLayout(0, 0));
+        metrics.add(pendingCard);
+
+        JLabel lblPending = new JLabel("Pending");
+        lblPending.setFont(Theme.SMALL);
+        lblPending.setForeground(Theme.MUTED);
+        pendingCard.add(lblPending, BorderLayout.WEST);
+
+        JLabel pendingValue = new JLabel("0");
+        pendingValue.setFont(Theme.TITLE);
+        pendingValue.setForeground(Theme.TEXT);
+        pendingCard.add(pendingValue, BorderLayout.EAST);
+
+        RoundPanel readyCard = new RoundPanel();
+        readyCard.setBorder(new EmptyBorder(8, 14, 8, 14));
+        readyCard.setLayout(new BorderLayout(0, 0));
+        metrics.add(readyCard);
+
+        JLabel lblReady = new JLabel("Ready");
+        lblReady.setFont(Theme.SMALL);
+        lblReady.setForeground(Theme.MUTED);
+        readyCard.add(lblReady, BorderLayout.WEST);
+
+        JLabel readyValue = new JLabel("0");
+        readyValue.setFont(Theme.TITLE);
+        readyValue.setForeground(Theme.TEXT);
+        readyCard.add(readyValue, BorderLayout.EAST);
+
+        RoundPanel completedCard = new RoundPanel();
+        completedCard.setBorder(new EmptyBorder(8, 14, 8, 14));
+        completedCard.setLayout(new BorderLayout(0, 0));
+        metrics.add(completedCard);
+
+        JLabel lblCompleted = new JLabel("Completed");
+        lblCompleted.setFont(Theme.SMALL);
+        lblCompleted.setForeground(Theme.MUTED);
+        completedCard.add(lblCompleted, BorderLayout.WEST);
+
+        JLabel completedValue = new JLabel("0");
+        completedValue.setFont(Theme.TITLE);
+        completedValue.setForeground(Theme.TEXT);
+        completedCard.add(completedValue, BorderLayout.EAST);
+
+        RoundPanel cancelledCard = new RoundPanel();
+        cancelledCard.setBorder(new EmptyBorder(8, 14, 8, 14));
+        cancelledCard.setLayout(new BorderLayout(0, 0));
+        metrics.add(cancelledCard);
+
+        JLabel lblCancelled = new JLabel("Cancelled");
+        lblCancelled.setFont(Theme.SMALL);
+        lblCancelled.setForeground(Theme.MUTED);
+        cancelledCard.add(lblCancelled, BorderLayout.WEST);
+
+        JLabel cancelledValue = new JLabel("0");
+        cancelledValue.setFont(Theme.TITLE);
+        cancelledValue.setForeground(Theme.TEXT);
+        cancelledCard.add(cancelledValue, BorderLayout.EAST);
+
+        // ---- Add Email Job form + Running Job card
+        JPanel row = new JPanel();
+        row.setOpaque(false);
+        row.setLayout(new BorderLayout(10, 0));
+        top.add(row, BorderLayout.CENTER);
+
+        RoundPanel formCard = new RoundPanel();
+        formCard.setLayout(new BorderLayout(0, 8));
+        row.add(formCard, BorderLayout.CENTER);
+
+        JPanel head = new JPanel();
+        head.setOpaque(false);
+        head.setLayout(new BorderLayout(0, 0));
+        formCard.add(head, BorderLayout.NORTH);
+
+        JLabel lblAddJob = new JLabel("Add Email Job");
+        lblAddJob.setFont(Theme.TITLE);
+        lblAddJob.setForeground(Theme.TEXT);
+        head.add(lblAddJob, BorderLayout.WEST);
+
+        toggleForm = new FlatButton("Hide Form");
         toggleForm.setFont(Theme.SMALL_BOLD);
         toggleForm.addActionListener(e -> setFormVisible(!formBody.isVisible()));
         head.add(toggleForm, BorderLayout.EAST);
 
-        FlatButton sample = new FlatButton("Quick Fill Sample");
-        FlatButton queue = new FlatButton("+ Queue Email Job", null, Theme.hex(0x2563eb));
-        sample.addActionListener(e -> quickFill());
-        queue.addActionListener(e -> queueJob());
-        JPanel buttons = Theme.transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        buttons.add(sample);
-        buttons.add(queue);
-        JPanel south = Theme.transparent(new BorderLayout());
-        south.add(formMsg, BorderLayout.CENTER);
-        south.add(buttons, BorderLayout.EAST);
+        formBody = new JPanel();
+        formBody.setOpaque(false);
+        formBody.setLayout(new BorderLayout(0, 6));
+        formCard.add(formBody, BorderLayout.CENTER);
+
+        form = new JobFormPanel(4);
         formBody.add(form, BorderLayout.CENTER);
-        formBody.add(south, BorderLayout.SOUTH);
 
-        JPanel p = Theme.transparent(new BorderLayout(0, 8));
-        p.add(head, BorderLayout.NORTH);
-        p.add(formBody, BorderLayout.CENTER);
-        return p;
-    }
+        JPanel formSouth = new JPanel();
+        formSouth.setOpaque(false);
+        formSouth.setLayout(new BorderLayout(0, 0));
+        formBody.add(formSouth, BorderLayout.SOUTH);
 
-    private JComponent runningBody() {
+        formMsg = new JLabel(" ");
+        formMsg.setFont(Theme.SMALL);
+        formMsg.setForeground(Theme.GREEN);
+        formSouth.add(formMsg, BorderLayout.CENTER);
+
+        JPanel formButtons = new JPanel();
+        formButtons.setOpaque(false);
+        formButtons.setLayout(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        formSouth.add(formButtons, BorderLayout.EAST);
+
+        FlatButton queue = new FlatButton("+ Queue Email Job", null, new Color(0x2563eb));
+        queue.addActionListener(e -> queueJob());
+        formButtons.add(queue);
+
+        runningCard = new RoundPanel();
+        runningCard.setPreferredSize(new Dimension(300, 10));
+        runningCard.setLayout(new BorderLayout(0, 8));
+        row.add(runningCard, BorderLayout.EAST);
+
+        JLabel lblRunning = new JLabel("Running Job");
+        lblRunning.setFont(Theme.TITLE);
+        lblRunning.setForeground(Theme.TEXT);
+        runningCard.add(lblRunning, BorderLayout.NORTH);
+
+        JPanel runningBody = new JPanel();
+        runningBody.setOpaque(false);
+        runningBody.setLayout(new GridLayout(4, 1, 0, 4));
+        runningCard.add(runningBody, BorderLayout.CENTER);
+
+        runTitle = new JLabel("Core idle");
+        runTitle.setFont(Theme.BOLD);
+        runTitle.setForeground(Theme.MUTED);
+        runningBody.add(runTitle);
+
+        runDetail = new JLabel(" ");
+        runDetail.setFont(Theme.SMALL);
+        runDetail.setForeground(Theme.MUTED);
+        runningBody.add(runDetail);
+
+        runProgress = new JProgressBar();
         runProgress.setStringPainted(true);
         runProgress.setVisible(false);
-        JPanel p = Theme.transparent(new GridLayout(4, 1, 0, 4));
-        p.add(runTitle);
-        p.add(runDetail);
-        p.add(runProgress);
-        p.add(undoSize);
-        return p;
-    }
+        runningBody.add(runProgress);
 
-    private JComponent dashboard() {
+        undoSize = new JLabel("Undo stack size: 0");
+        undoSize.setFont(Theme.SMALL);
+        undoSize.setForeground(Theme.MUTED);
+        runningBody.add(undoSize);
+
+        // ---- Job Dashboard
+        RoundPanel dashboardCard = new RoundPanel();
+        dashboardCard.setLayout(new BorderLayout(0, 8));
+        add(dashboardCard, BorderLayout.CENTER);
+
+        JLabel lblDashboard = new JLabel("Job Dashboard");
+        lblDashboard.setFont(Theme.TITLE);
+        lblDashboard.setForeground(Theme.TEXT);
+        dashboardCard.add(lblDashboard, BorderLayout.NORTH);
+
+        JPanel dashboard = new JPanel();
+        dashboard.setOpaque(false);
+        dashboard.setLayout(new BorderLayout(0, 8));
+        dashboardCard.add(dashboard, BorderLayout.CENTER);
+
+        JPanel tools = new JPanel();
+        tools.setOpaque(false);
+        tools.setLayout(new GridLayout(3, 1, 0, 2));
+        dashboard.add(tools, BorderLayout.NORTH);
+
+        JPanel searchRow = new JPanel();
+        searchRow.setOpaque(false);
+        searchRow.setLayout(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        tools.add(searchRow);
+
+        JLabel lblSearchId = new JLabel("Search by ID");
+        lblSearchId.setFont(Theme.SMALL_BOLD);
+        lblSearchId.setForeground(Theme.MUTED);
+        searchRow.add(lblSearchId);
+
+        searchId = new JTextField();
+        searchId.setColumns(9);
+        searchId.setToolTipText("Exact job ID, e.g. EM-101");
+        searchRow.add(searchId);
+
+        JLabel lblSearchSchedule = new JLabel("  Search by Schedule");
+        lblSearchSchedule.setFont(Theme.SMALL_BOLD);
+        lblSearchSchedule.setForeground(Theme.MUTED);
+        searchRow.add(lblSearchSchedule);
+
+        searchSchedule = new JTextField();
+        searchSchedule.setColumns(9);
+        searchSchedule.setToolTipText("Hour 0-23, a range like 8-12, or \"manual\"");
+        searchRow.add(searchSchedule);
+
+        JLabel lblSearchName = new JLabel("  Search by Name");
+        lblSearchName.setFont(Theme.SMALL_BOLD);
+        lblSearchName.setForeground(Theme.MUTED);
+        searchRow.add(lblSearchName);
+
+        searchName = new JTextField();
+        searchName.setColumns(12);
+        searchName.setToolTipText("Part of the subject or recipient");
+        searchRow.add(searchName);
+
+        FlatButton clear = new FlatButton("Clear");
+        clear.addActionListener(e -> clearFilters());
+        searchRow.add(clear);
+
+        searchInfo = new JLabel(" ");
+        searchInfo.setFont(Theme.SMALL);
+        searchInfo.setForeground(Theme.MUTED);
+        searchRow.add(searchInfo);
+
+        JPanel infoRow = new JPanel();
+        infoRow.setOpaque(false);
+        infoRow.setLayout(new BorderLayout(0, 0));
+        tools.add(infoRow);
+
+        JPanel filters = new JPanel();
+        filters.setOpaque(false);
+        filters.setLayout(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        infoRow.add(filters, BorderLayout.WEST);
+
+        JLabel lblFilter = new JLabel("Filter by Status");
+        lblFilter.setFont(Theme.SMALL_BOLD);
+        lblFilter.setForeground(Theme.MUTED);
+        filters.add(lblFilter);
+
+        filterStatus = new JComboBox<>();
+        filterStatus.setModel(new DefaultComboBoxModel<>(STATUSES));
+        filters.add(filterStatus);
+
+        JLabel lblSort = new JLabel("  Sort by");
+        lblSort.setFont(Theme.SMALL_BOLD);
+        lblSort.setForeground(Theme.MUTED);
+        filters.add(lblSort);
+
+        sortBy = new JComboBox<>();
+        sortBy.setModel(new DefaultComboBoxModel<>(SORTS));
+        filters.add(sortBy);
+
+
+        JPanel actions = new JPanel();
+        actions.setOpaque(false);
+        actions.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        tools.add(actions);
+
+        selInfo = new JLabel("Click a row to select a job.");
+        selInfo.setFont(Theme.BODY);
+        selInfo.setForeground(Theme.MUTED);
+        selInfo.setPreferredSize(new Dimension(430, 26)); // fixed, so the buttons do not jump when the selection changes
+        selInfo.setToolTipText("Run / Disable / Edit / Delete act on this job");
+        actions.add(selInfo);
+
+        actRun = new FlatButton("Run", null, new Color(0x166534));
+        actRun.setToolTipText("Manual bypass: run now, skipping schedule and priority (only when IDLE and its dependency is COMPLETED)");
+        actRun.addActionListener(e -> withSelected(id -> frame.perform("Run blocked", () -> {
+            engine.manualBypassRun(id);
+            if (engine.getJob(id).getStatus() == JobStatus.CANCELLED) return null; // Send Fail: MainFrame shows the failure
+            return id + " is now RUNNING (manual bypass: skipped its schedule and the priority queue)";
+        })));
+        actions.add(actRun);
+
+        actDisable = new FlatButton("Disable");
+        actDisable.setToolTipText("Mark the job CANCELLED so it never runs");
+        actDisable.addActionListener(e -> withSelected(id -> frame.perform("Disable blocked", () -> {
+            engine.disableJob(id);
+            return id + " disabled: it is now CANCELLED and will not run";
+        })));
+        actions.add(actDisable);
+
+        actEdit = new FlatButton("Edit");
+        actEdit.setToolTipText("Edit a PENDING or READY job");
+        actEdit.addActionListener(e -> withSelected(this::openEdit));
+        actions.add(actEdit);
+
+        actDelete = new FlatButton("Delete", null, new Color(0x7f1d1d));
+        actDelete.setToolTipText("Remove from every structure (Undo restores it)");
+        actDelete.addActionListener(e -> withSelected(id -> frame.perform("Delete blocked", () -> {
+            engine.deleteJob(id);
+            return "Deleted " + id + " (Undo to restore)";
+        })));
+        actions.add(actDelete);
+
+        JScrollPane tableScroll = new JScrollPane();
+        tableScroll.setBorder(new LineBorder(Theme.BORDER));
+        tableScroll.getViewport().setBackground(Theme.PANEL);
+        dashboard.add(tableScroll, BorderLayout.CENTER);
+
+        model = new JobTableModel();
+        table = new JobTable();
+        table.setModel(model);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+        tableScroll.setViewportView(table);
+
+        // ---- behaviour (not part of the visual design)
+        metricValues = new JLabel[] { totalValue, pendingValue, readyValue, completedValue, cancelledValue };
         DocumentListener retype = new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { refreshTable(); }
             @Override public void removeUpdate(DocumentEvent e) { refreshTable(); }
             @Override public void changedUpdate(DocumentEvent e) { refreshTable(); }
         };
-        searchId.setToolTipText("Exact job ID, e.g. EM-101 (EmailJobHashTable lookup, O(1) average)");
-        searchSchedule.setToolTipText("Hour 0-23, a range like 8-12, or \"manual\" (ScheduledTickBST range search)");
-        searchName.setToolTipText("Part of the subject or recipient (linear search)");
         for (JTextField f : new JTextField[] { searchId, searchSchedule, searchName }) f.getDocument().addDocumentListener(retype);
         filterStatus.addActionListener(e -> refreshTable());
         sortBy.addActionListener(e -> refreshTable());
@@ -178,62 +419,6 @@ final class SchedulerViewPanel extends JPanel {
             String text = k < STATUSES.length ? v + " (" + statusCounts[k] + ")" : v;
             return base.getListCellRendererComponent(list, text, i, sel, foc);
         });
-        FlatButton clear = new FlatButton("Clear");
-        clear.addActionListener(e -> clearFilters());
-
-        JPanel searchRow = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        searchRow.add(Theme.label("Search by ID", Theme.SMALL_BOLD, Theme.MUTED));
-        searchRow.add(searchId);
-        searchRow.add(Theme.label("  Search by Schedule", Theme.SMALL_BOLD, Theme.MUTED));
-        searchRow.add(searchSchedule);
-        searchRow.add(Theme.label("  Search by Name", Theme.SMALL_BOLD, Theme.MUTED));
-        searchRow.add(searchName);
-        searchRow.add(clear);
-        searchRow.add(searchInfo);
-
-        JPanel filters = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        filters.add(Theme.label("Filter by Status", Theme.SMALL_BOLD, Theme.MUTED));
-        filters.add(filterStatus);
-        filters.add(Theme.label("  Sort by", Theme.SMALL_BOLD, Theme.MUTED));
-        filters.add(sortBy);
-        JLabel caption = Theme.label("ID: hashing O(1) · Schedule: BST O(h + k) · Name / Status: linear O(n) · Sort: merge sort O(n log n)",
-                Theme.SMALL, Theme.MUTED);
-        caption.setToolTipText("Execution Order = copy of the Max-Heap emptied with extractMax + BST in-order walk; the live heap is never changed");
-        JPanel infoRow = Theme.transparent(new BorderLayout());
-        infoRow.add(filters, BorderLayout.WEST);
-        caption.setHorizontalAlignment(JLabel.RIGHT);
-        infoRow.add(caption, BorderLayout.CENTER); // CENTER truncates with "..." on narrow windows instead of overlapping
-
-        actRun.setToolTipText("Manual bypass: run now, skipping schedule and priority (only when IDLE and its dependency is COMPLETED)");
-        actDisable.setToolTipText("Mark CANCELLED and remove from the heap / BST");
-        actEdit.setToolTipText("Edit a PENDING or READY job");
-        actDelete.setToolTipText("Remove from every structure (Undo restores it)");
-        actRun.addActionListener(e -> withSelected(id -> frame.perform("Run blocked", () -> {
-            engine.manualBypassRun(id);
-            if (engine.getJob(id).getStatus() == JobStatus.CANCELLED) return null; // Send Fail: MainFrame shows the failure
-            return id + " is now RUNNING (manual bypass: skipped its schedule and the priority queue)";
-        })));
-        actDisable.addActionListener(e -> withSelected(id -> frame.perform("Disable blocked", () -> {
-            engine.disableJob(id);
-            return id + " disabled: CANCELLED and removed from the heap / BST";
-        })));
-        actDelete.addActionListener(e -> withSelected(id -> frame.perform("Delete blocked", () -> {
-            engine.deleteJob(id);
-            return "Deleted " + id + " (Undo to restore)";
-        })));
-        actEdit.addActionListener(e -> withSelected(this::openEdit));
-        selInfo.setPreferredSize(new Dimension(430, 26)); // fixed, so the buttons do not jump when the selection changes
-        selInfo.setToolTipText("Run / Disable / Edit / Delete act on this job");
-        JPanel actions = Theme.transparent(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        actions.add(selInfo);
-        for (FlatButton b : new FlatButton[] { actRun, actDisable, actEdit, actDelete }) actions.add(b);
-
-        JPanel tools = Theme.transparent(new GridLayout(3, 1, 0, 2));
-        tools.add(searchRow);
-        tools.add(infoRow);
-        tools.add(actions);
-
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
         for (int i = 0; i < WIDTHS.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(WIDTHS[i]);
             // only Recipient and Subject give up width on narrow windows; the rest keep their full text
@@ -241,17 +426,13 @@ final class SchedulerViewPanel extends JPanel {
         }
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting() || updating) return;
-            int row = table.getSelectedRow();
-            selectedId = row < 0 ? null : model.rows[table.convertRowIndexToModel(row)].getId();
+            int r = table.getSelectedRow();
+            selectedId = r < 0 ? null : model.rows[table.convertRowIndexToModel(r)].getId();
             updateActionBar();
         });
-        BadgeCellRenderer r = new BadgeCellRenderer(COLUMNS.length,
-                row -> model.rows[row].getStatus() == JobStatus.RUNNING, 0, 9);
-
-        JPanel p = Theme.transparent(new BorderLayout(0, 8));
-        p.add(tools, BorderLayout.NORTH);
-        p.add(BadgeCellRenderer.style(table, r), BorderLayout.CENTER);
-        return p;
+        BadgeCellRenderer.style(table, new BadgeCellRenderer(COLUMNS.length,
+                r -> model.rows[r].getStatus() == JobStatus.RUNNING, 0, 9));
+        updateActionBar();
     }
 
     // ------------------------------------------------------------------ refresh
@@ -283,7 +464,7 @@ final class SchedulerViewPanel extends JPanel {
                     + " (started " + Theme.time(run.getStartHour()) + ")");
             runProgress.setVisible(true);
         }
-        undoSize.setText("Undo stack size: " + engine.getUndoSize() + "  (LIFO, cleared every hour)");
+        undoSize.setText("Undo stack size: " + engine.getUndoSize() + "  (cleared every hour)");
         refreshTable();
     }
 
@@ -387,19 +568,6 @@ final class SchedulerViewPanel extends JPanel {
         }
     }
 
-    private void quickFill() {
-        String[] s = SAMPLES[sampleIdx++ % SAMPLES.length];
-        form.recipient.setText(s[0]);
-        form.subject.setText(s[1]);
-        form.category.setSelectedItem(s[2]);
-        form.priority.setSelectedItem(Integer.parseInt(s[3]));
-        form.duration.setValue(Integer.parseInt(s[4]));
-        form.mode.setSelectedItem(JobFormPanel.SCHEDULED);
-        form.hour.setSelectedIndex((engine.getCurrentHour() + 1) % EmailJob.HOURS_PER_DAY); // next hour, so it triggers soon
-        formMsg.setForeground(Theme.ACCENT);
-        formMsg.setText("Sample filled in. Review or change it, then press + Queue Email Job.");
-    }
-
     private void setFormVisible(boolean show) {
         formBody.setVisible(show);
         runningCard.setVisible(show);
@@ -421,7 +589,6 @@ final class SchedulerViewPanel extends JPanel {
         selectedId = null;
         form.clear();
         formMsg.setText(" ");
-        sampleIdx = 0;
         clearFilters();
         setFormVisible(true);
     }
@@ -453,8 +620,17 @@ final class SchedulerViewPanel extends JPanel {
         return out;
     }
 
+    /** Fills the width while every column fits at its minimum; otherwise scrolls sideways instead of clipping. */
+    static final class JobTable extends JTable {
+        @Override public boolean getScrollableTracksViewportWidth() {
+            int min = 0;
+            for (int i = 0; i < getColumnCount(); i++) min += getColumnModel().getColumn(i).getMinWidth();
+            return getParent() == null || getParent().getWidth() >= min;
+        }
+    }
+
     /** Read-only 13-column model over an array snapshot. */
-    private static final class JobTableModel extends AbstractTableModel {
+    static final class JobTableModel extends AbstractTableModel {
         EmailJob[] rows = new EmailJob[0];
 
         void setRows(EmailJob[] r) {
@@ -474,7 +650,7 @@ final class SchedulerViewPanel extends JPanel {
                 case 1 -> j.getId();
                 case 2 -> j.hasRecipient() ? j.getRecipient() : "(no address)";
                 case 3 -> j.getSubject();
-                case 4 -> j.getCategory().name();
+                case 4 -> j.getCategory().label();
                 case 5 -> j.getPriority();
                 case 6 -> Theme.hrs(j.getDuration());
                 case 7 -> Theme.schedule(j);

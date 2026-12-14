@@ -3,18 +3,11 @@ package com.group7.emailscheduler.ui;
 import com.group7.emailscheduler.model.EmailJob;
 
 import javax.swing.BorderFactory;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JTextArea;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.LayoutManager;
 import java.awt.RenderingHints;
 
 /** Dark slate palette, Nimbus dark setup, shared factories and the display formats used by every view. */
@@ -85,44 +78,6 @@ final class Theme {
         UIManager.getLookAndFeelDefaults().put("defaultFont", BODY);
     }
 
-    /** Rounded dark card with an optional title row. */
-    static JPanel card(String title, JComponent body) {
-        JPanel p = new RoundPanel(new BorderLayout(0, 8), CARD, 14);
-        p.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
-        if (title != null) p.add(label(title, TITLE, TEXT), BorderLayout.NORTH);
-        if (body != null) p.add(body, BorderLayout.CENTER);
-        return p;
-    }
-
-    static JLabel label(String text, Font font, Color color) {
-        JLabel l = new JLabel(text);
-        l.setFont(font);
-        l.setForeground(color);
-        return l;
-    }
-
-    /** Read-only wrapping text (captions, guide paragraphs). */
-    static JTextArea wrapText(String text, Font font, Color color) {
-        JTextArea t = new JTextArea(text);
-        t.setUI(new javax.swing.plaf.basic.BasicTextAreaUI()); // Nimbus would paint a dark strip behind it
-        t.setLineWrap(true);
-        t.setWrapStyleWord(true);
-        t.setColumns(20); // small preferred width: the layout gives it the real width, then it wraps
-        t.setEditable(false);
-        t.setFocusable(false);
-        t.setOpaque(false);
-        t.setFont(font);
-        t.setForeground(color);
-        t.setBorder(null);
-        return t;
-    }
-
-    static JPanel transparent(LayoutManager lm) {
-        JPanel p = new JPanel(lm);
-        p.setOpaque(false);
-        return p;
-    }
-
     static Border pad(int t, int l, int b, int r) { return BorderFactory.createEmptyBorder(t, l, b, r); }
 
     static void smooth(Graphics2D g) {
@@ -144,13 +99,6 @@ final class Theme {
             case "CANCELLED": case "DISABLED": case "DELETED": case "SEND FAILED": case "No address": return RED;
             default: return text.matches("#\\d+") ? INDIGO : null;
         }
-    }
-
-    /** Stable colour per job id (string hash -> hue), like the web Gantt chart. */
-    static Color jobColor(String id) {
-        int h = 0;
-        for (int i = 0; i < id.length(); i++) h = (h * 31 + id.charAt(i)) % 360;
-        return Color.getHSBColor(h / 360f, 0.55f, 0.88f);
     }
 
     // ------------------------------------------------------------------ display formats (whole hours)
@@ -177,27 +125,4 @@ final class Theme {
     }
 
     static String schedule(EmailJob j) { return j.isManual() ? "Manual" : shortClock(j.getScheduledHour()); }
-
-    /** Rounded, filled background panel. */
-    static class RoundPanel extends JPanel {
-        private final int arc;
-
-        RoundPanel(LayoutManager lm, Color bg, int arc) {
-            super(lm);
-            this.arc = arc;
-            setBackground(bg);
-            setOpaque(false);
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            smooth(g2);
-            g2.setColor(getBackground());
-            g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc, arc);
-            g2.setColor(BORDER);
-            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
-            g2.dispose();
-        }
-    }
 }

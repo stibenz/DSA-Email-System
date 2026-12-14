@@ -3,7 +3,6 @@ package com.group7.emailscheduler.ui;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.TableCellRenderer;
@@ -60,7 +59,7 @@ final class BadgeCellRenderer implements TableCellRenderer {
     }
 
     /** Applies the shared dark table look and installs a renderer for every column. */
-    static JScrollPane style(JTable t, BadgeCellRenderer r) {
+    static void style(JTable t, BadgeCellRenderer r) {
         t.setDefaultRenderer(Object.class, r);
         t.setRowHeight(32);
         t.setShowGrid(false);
@@ -81,9 +80,5 @@ final class BadgeCellRenderer implements TableCellRenderer {
             head.setText(v == null ? "" : v.toString().toUpperCase());
             return head;
         });
-        JScrollPane sp = new JScrollPane(t);
-        sp.setBorder(BorderFactory.createLineBorder(Theme.BORDER));
-        sp.getViewport().setBackground(Theme.PANEL);
-        return sp;
     }
 }

@@ -4,13 +4,16 @@ import com.group7.emailscheduler.dsa.ExecutionHistoryList;
 import com.group7.emailscheduler.engine.EmailSchedulerEngine;
 import com.group7.emailscheduler.model.EmailJob;
 
-import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.Timer;
+import javax.swing.border.CompoundBorder;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.MatteBorder;
 import java.awt.BorderLayout;
+import java.beans.Beans;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -18,7 +21,7 @@ import java.util.NoSuchElementException;
 import java.util.function.Supplier;
 
 /**
- * The desktop window: hover sidebar (WEST), pinned navbar (NORTH), the four views in a CardLayout
+ * The desktop window: hover sidebar (WEST), pinned navbar (NORTH), the three views in a CardLayout
  * (CENTER) and a one-line notification bar (SOUTH).
  *
  * <p>Threading: every engine call happens on the Swing Event Dispatch Thread. The Live clock is a
@@ -26,19 +29,17 @@ import java.util.function.Supplier;
  * no worker threads, no parallel job execution.
  */
 public final class MainFrame extends JFrame {
-    static final String[] VIEWS = { "Scheduler", "Live DSA & Tools", "Activity History", "DSA Guide" };
+    static final String[] VIEWS = { "Scheduler", "Live DSA & Tools", "Activity History" };
     private static final int LIVE_MS = 2000; // Live: 1 simulated hour every 2 real seconds
 
     private final EmailSchedulerEngine engine;
-    private final CardLayout cards = new CardLayout();
-    private final JPanel center = new JPanel(cards);
-    private final SidebarPanel sidebar;
-    private final TopNavbarPanel navbar;
-    private final SchedulerViewPanel scheduler;
-    private final LiveDsaToolsPanel liveDsa;
-    private final HistoryViewPanel history;
-    private final DsaGuidePanel guide;
-    private final JLabel notice = new JLabel(" ");
+    private JPanel center;
+    private SidebarPanel sidebar;
+    private TopNavbarPanel navbar;
+    private SchedulerViewPanel scheduler;
+    private LiveDsaToolsPanel liveDsa;
+    private HistoryViewPanel history;
+    private JLabel notice;
     private final Timer liveTimer = new Timer(LIVE_MS, e -> liveTick());
     private final Timer noticeTimer = new Timer(6000, e -> notice.setText(" "));
     private int seenHistory; // history entries already checked for Send Fail
@@ -49,54 +50,61 @@ public final class MainFrame extends JFrame {
         return new MainFrame(engine);
     }
 
+    /** Layout built in WindowBuilder: open this class with the WindowBuilder Editor to see the Design tab. */
     private MainFrame(EmailSchedulerEngine engine) {
-        super("Email Job Scheduler — Group 7");
         this.engine = engine;
+        setTitle("Email Job Scheduler — Group 7");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setSize(1360, 820);
-        setMinimumSize(new Dimension(1240, 660)); // navbar (~985 px) still fits beside the expanded 225 px sidebar
+        setMinimumSize(new Dimension(1340, 660)); // navbar (up to ~1095 px, longest view badge) still fits beside the expanded 225 px sidebar
         setLocationRelativeTo(null);
         setIconImage(iconImage());
-        noticeTimer.setRepeats(false);
+        getContentPane().setBackground(Theme.BG);
+        getContentPane().setLayout(new BorderLayout(0, 0));
 
-        sidebar = new SidebarPanel(VIEWS, this::showView, () -> resetAll(true));
+        sidebar = new SidebarPanel(this::showView, () -> resetAll(true));
+        getContentPane().add(sidebar, BorderLayout.WEST);
+
+        JPanel main = new JPanel();
+        main.setBackground(Theme.BG);
+        main.setLayout(new BorderLayout(0, 0));
+        getContentPane().add(main, BorderLayout.CENTER);
+
         navbar = new TopNavbarPanel(this);
-        scheduler = new SchedulerViewPanel(this, engine);
-        liveDsa = new LiveDsaToolsPanel(this, engine);
-        history = new HistoryViewPanel(engine);
-        guide = new DsaGuidePanel(engine);
+        main.add(navbar, BorderLayout.NORTH);
 
+        center = new JPanel();
         center.setBackground(Theme.BG);
-        center.add(scheduler, VIEWS[0]);
-        center.add(liveDsa, VIEWS[1]);
-        center.add(history, VIEWS[2]);
-        center.add(guide, VIEWS[3]);
+        center.setLayout(new CardLayout(0, 0));
+        main.add(center, BorderLayout.CENTER);
 
+        scheduler = new SchedulerViewPanel(this, engine);
+        center.add(scheduler, "Scheduler");
+
+        liveDsa = new LiveDsaToolsPanel(engine);
+        center.add(liveDsa, "Live DSA & Tools");
+
+        history = new HistoryViewPanel(engine);
+        center.add(history, "Activity History");
+
+        notice = new JLabel(" ");
         notice.setFont(Theme.SMALL);
         notice.setOpaque(true);
         notice.setBackground(Theme.PANEL);
-        notice.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, Theme.BORDER), Theme.pad(5, 14, 5, 14)));
-
-        JPanel main = new JPanel(new BorderLayout());
-        main.setBackground(Theme.BG);
-        main.add(navbar, BorderLayout.NORTH);
-        main.add(center, BorderLayout.CENTER);
+        notice.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, Theme.BORDER), new EmptyBorder(5, 14, 5, 14)));
         main.add(notice, BorderLayout.SOUTH);
 
-        getContentPane().setBackground(Theme.BG);
-        getContentPane().setLayout(new BorderLayout());
-        getContentPane().add(sidebar, BorderLayout.WEST);
-        getContentPane().add(main, BorderLayout.CENTER);
-
-        showView(0);
-        refreshAll();
+        noticeTimer.setRepeats(false);
+        if (!Beans.isDesignTime()) { // the WindowBuilder design view has no engine to read
+            showView(0);
+            refreshAll();
+        }
     }
 
     // ------------------------------------------------------------------ navigation + refresh
 
     void showView(int i) {
-        cards.show(center, VIEWS[i]);
+        ((CardLayout) center.getLayout()).show(center, VIEWS[i]);
         sidebar.setActive(i);
         navbar.setView(VIEWS[i]);
     }
@@ -108,7 +116,6 @@ public final class MainFrame extends JFrame {
         scheduler.refresh();
         liveDsa.refresh();
         history.refresh();
-        guide.refresh();
     }
 
     /**
@@ -222,7 +229,6 @@ public final class MainFrame extends JFrame {
         setLive(false);
         engine.reset();
         scheduler.clearInputs();
-        liveDsa.clearInputs();
         history.clearInputs();
         if (reload) showView(0);
         refreshAll();

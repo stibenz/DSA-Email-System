@@ -10,8 +10,17 @@ import java.util.regex.Pattern;
  */
 public class EmailJob {
 
-    /** Business category of the email. */
-    public enum Category { TRANSACTIONAL, BILLING, NEWSLETTER, FOLLOW_UP }
+    /** Business category of the email. The UI shows {@link #label()}, never the raw enum name. */
+    public enum Category {
+        TRANSACTIONAL("Transactional"), BILLING("Billing"), NEWSLETTER("Newsletter"), FOLLOW_UP("Follow Up");
+
+        private final String label;
+
+        Category(String label) { this.label = label; }
+
+        /** @return the display label: words separated by spaces, no underscores ("Follow Up"). */
+        public String label() { return label; }
+    }
 
     /** scheduledHour value meaning "Manual": the job only becomes READY when the user presses Run. */
     public static final int MANUAL = -1;

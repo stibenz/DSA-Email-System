@@ -24,14 +24,14 @@ public final class PresetEmailJobs {
     /** Creates the sample jobs relative to clock hour {@code start}. O(p) engine creates. */
     static EmailJob[] load(EmailSchedulerEngine e, int start) {
         EmailJob[] out = new EmailJob[COUNT];
-        out[0] = e.createJob(null, "billing@acme-corp.com", "Meralco Billing Notice", "BILLING", 8, 3, at(start, 0), null);
-        out[1] = e.createJob(null, "billing@acme-corp.com", "Payment receipt for Meralco bill", "BILLING", 7, 2, at(start, 1), out[0].getId());
-        out[2] = e.createJob(null, "billing@acme-corp.com", "Thank you for your payment", "FOLLOW_UP", 4, 2, at(start, 2), out[1].getId());
-        out[3] = e.createJob(null, "maria.santos@gmail.com", "Password reset code", "TRANSACTIONAL", 10, 1, at(start, 2), null);
-        out[4] = e.createJob(null, "subscribers@lists.group7.dev", "Weekly product newsletter", "NEWSLETTER", 2, 4, at(start, 0), null);
-        out[5] = e.createJob(null, "juan.cruz@yahoo.com", "Order #5531 confirmation", "TRANSACTIONAL", 9, 2, at(start, 4), null);
-        out[6] = e.createJob(null, "", "December promo blast", "NEWSLETTER", 5, 2, at(start, 3), null);
-        out[7] = e.createJob(null, "ana.reyes@outlook.com", "How was your order? Quick survey", "FOLLOW_UP", 3, 3, EmailJob.MANUAL, null);
+        out[0] = e.createJob(null, "billing@acme-corp.com", "Meralco Billing Notice", "Billing", 8, 3, at(start, 0), null);
+        out[1] = e.createJob(null, "billing@acme-corp.com", "Payment receipt for Meralco bill", "Billing", 7, 2, at(start, 1), out[0].getId());
+        out[2] = e.createJob(null, "billing@acme-corp.com", "Thank you for your payment", "Follow Up", 4, 2, at(start, 2), out[1].getId());
+        out[3] = e.createJob(null, "maria.santos@gmail.com", "Password reset code", "Transactional", 10, 1, at(start, 2), null);
+        out[4] = e.createJob(null, "subscribers@lists.group7.dev", "Weekly product newsletter", "Newsletter", 2, 4, at(start, 0), null);
+        out[5] = e.createJob(null, "juan.cruz@yahoo.com", "Order #5531 confirmation", "Transactional", 9, 2, at(start, 4), null);
+        out[6] = e.createJob(null, "", "December promo blast", "Newsletter", 5, 2, at(start, 3), null);
+        out[7] = e.createJob(null, "ana.reyes@outlook.com", "How was your order? Quick survey", "Follow Up", 3, 3, EmailJob.MANUAL, null);
         return out;
     }
 

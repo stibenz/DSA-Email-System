@@ -15,13 +15,15 @@ import java.awt.Rectangle;
  * Rounded, flat dark button painted by hand, so it looks the same under any look and feel.
  * {@link #setSelected} keeps it highlighted (active nav item, Live: ON).
  */
-class FlatButton extends JButton {
+public class FlatButton extends JButton {
     private Color base;
     private Color activeColor = Theme.ACCENT;
 
-    FlatButton(String text) { this(text, null, Theme.CARD); }
+    public FlatButton() { this(""); }
 
-    FlatButton(String text, Icon icon, Color base) {
+    public FlatButton(String text) { this(text, null, Theme.CARD); }
+
+    public FlatButton(String text, Icon icon, Color base) {
         super(text, icon);
         this.base = base;
         setUI(new FlatUI());
@@ -39,8 +41,21 @@ class FlatButton extends JButton {
     @Override
     public void updateUI() { setUI(new FlatUI()); }
 
-    void setBase(Color c) { base = c; repaint(); }
-    void setActiveColor(Color c) { activeColor = c; repaint(); }
+    /**
+     * Spare width for the label: on scaled displays or with a substitute font the text can measure a pixel or
+     * two narrower than it paints, and Swing would then clip it to "+ Queue Email J...".
+     */
+    @Override
+    public java.awt.Dimension getPreferredSize() {
+        java.awt.Dimension d = super.getPreferredSize();
+        if (!isPreferredSizeSet() && getText() != null && !getText().isEmpty()) d.width += 4;
+        return d;
+    }
+
+    public Color getBase() { return base; }
+    public void setBase(Color c) { base = c; repaint(); }
+    public Color getActiveColor() { return activeColor; }
+    public void setActiveColor(Color c) { activeColor = c; repaint(); }
 
     @Override
     protected void paintComponent(Graphics g) {

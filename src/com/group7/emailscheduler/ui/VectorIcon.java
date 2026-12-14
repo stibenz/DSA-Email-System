@@ -12,13 +12,13 @@ import java.awt.geom.Path2D;
  * Hand-drawn Graphics2D icons (no image files). Drawn on a 24x24 grid and scaled to {@code size};
  * line icons use the owning component's foreground, so hover / active colours apply automatically.
  */
-final class VectorIcon implements Icon {
-    enum Kind { BRAND, SCHEDULER, DSA, HISTORY, GUIDE, PLAY }
+public final class VectorIcon implements Icon {
+    public enum Kind { BRAND, SCHEDULER, DSA, HISTORY, PLAY }
 
     private final Kind kind;
     private final int size;
 
-    VectorIcon(Kind kind, int size) {
+    public VectorIcon(Kind kind, int size) {
         this.kind = kind;
         this.size = size;
     }
@@ -63,12 +63,6 @@ final class VectorIcon implements Icon {
                 g2.draw(poly(12, 7, 12, 12, 15, 14));
             }
             case PLAY -> g2.fill(closed(poly(5, 3, 21, 12, 5, 21))); // "▶ NOW" badge
-            case GUIDE -> { // book with code brackets
-                g2.drawRoundRect(4, 2, 16, 20, 4, 4);
-                g2.drawLine(7, 2, 7, 22);
-                g2.draw(poly(12, 8, 10, 10, 12, 12));
-                g2.draw(poly(15, 8, 17, 10, 15, 12));
-            }
         }
         g2.dispose();
     }

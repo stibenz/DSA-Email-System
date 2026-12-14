@@ -11,15 +11,17 @@ import java.awt.event.ComponentEvent;
 
 /**
  * A row of rounded "boxes" that wraps onto new lines (queue items, heap array, BST groups, DFS order,
- * knapsack picks). An item with a null colour is drawn as plain muted text (arrows, "front →").
+ * schedule index). An item with a null colour is drawn as plain muted text (arrows, "front →").
  */
-final class ChipStrip extends JComponent {
+public final class ChipStrip extends JComponent {
     private static final int ROW_H = 30, GAP = 6, PAD = 10;
     private String[] items = new String[0];
     private Color[] colors = new Color[0];
     private String empty;
 
-    ChipStrip(String emptyText) {
+    public ChipStrip() { this(""); }
+
+    public ChipStrip(String emptyText) {
         empty = emptyText;
         setFont(Theme.BOLD);
         // the height depends on the width, so re-layout when the width changes

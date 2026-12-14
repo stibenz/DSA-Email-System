@@ -5,9 +5,7 @@ import com.group7.emailscheduler.dsa.EmailDependencyGraph;
 import com.group7.emailscheduler.dsa.EmailJobHashTable;
 import com.group7.emailscheduler.dsa.EmailMergeSorter;
 import com.group7.emailscheduler.dsa.EmailPriorityHeap;
-import com.group7.emailscheduler.dsa.EmailQuotaOptimizer;
 import com.group7.emailscheduler.dsa.ExecutionHistoryList;
-import com.group7.emailscheduler.dsa.GanttTimelineArray;
 import com.group7.emailscheduler.dsa.IncomingEmailQueue;
 import com.group7.emailscheduler.dsa.ScheduledTickBST;
 import com.group7.emailscheduler.engine.EmailSchedulerEngine;
@@ -31,10 +29,9 @@ public final class SelfTest {
             cycleRejection();
             bstRange();
             mergeSortStability();
-            knapsack();
             queueWraparound();
             historyBothWays();
-            gantt();
+            categoryLabels();
             emptySystem();
             engineUndo();
             executionOrder();
@@ -152,18 +149,6 @@ public final class SelfTest {
         check(threw, "unknown key rejected");
     }
 
-    private static void knapsack() {
-        // classic case: weights 1,3,4,5 values 1,4,5,7, W=7 -> best 9 by taking items 2 and 3
-        EmailJob[] items = { job("K1", 1, 1, 0), job("K2", 4, 3, 0), job("K3", 5, 4, 0), job("K4", 7, 5, 0) };
-        EmailQuotaOptimizer.Result r = EmailQuotaOptimizer.optimize(items, 7);
-        check(r.totalValue() == 9 && r.totalWeight() == 7, "knapsack value 9 weight 7, got " + r.totalValue() + "/" + r.totalWeight());
-        check(ids(r.selected()).equals("K2K3"), "knapsack selection, got " + ids(r.selected()));
-        check(r.table().length == 5 && r.table()[0].length == 8 && r.table()[4][7] == 9, "dp table shape");
-        check(r.tableRows()[0].equals("-") && r.tableRows()[4].equals("K4"), "table labels");
-        EmailQuotaOptimizer.Result big = EmailQuotaOptimizer.optimize(items, 500);
-        check(big.table()[0].length == 101 && big.totalValue() == 17, "table column cap");
-    }
-
     private static void queueWraparound() {
         IncomingEmailQueue q = new IncomingEmailQueue(4);
         for (int i = 0; i < 3; i++) q.enqueue(job("Q" + i, 1, 1, 0));
@@ -186,11 +171,18 @@ public final class SelfTest {
         check(h.forward()[0].getJobId().equals("A") && h.backward()[0].getJobId().equals("C") && h.size() == 3, "forward/backward");
     }
 
-    private static void gantt() {
-        GanttTimelineArray g = new GanttTimelineArray();
-        g.record(0, "A"); g.record(1, "A"); g.record(2, null); g.record(3, "B");
-        GanttTimelineArray.Segment[] s = g.segments(4);
-        check(s.length == 3 && s[0].end() == 2 && s[1].jobId() == null && s[2].start() == 3, "gantt segments");
+    private static void categoryLabels() {
+        for (EmailJob.Category c : EmailJob.Category.values()) check(!c.label().contains("_"), "no underscore in label " + c.label());
+        check(EmailJob.Category.FOLLOW_UP.label().equals("Follow Up"), "two-word label uses a space");
+        EmailSchedulerEngine e = new EmailSchedulerEngine();
+        EmailJob a = e.createJob(null, "a@b.com", "s", "Follow Up", 5, 1, 9, null);   // label, as the form sends it
+        EmailJob b = e.createJob(null, "a@b.com", "s", "FOLLOW_UP", 5, 1, 9, null);   // enum name still accepted
+        check(a.getCategory() == EmailJob.Category.FOLLOW_UP && b.getCategory() == EmailJob.Category.FOLLOW_UP, "label and name both parse");
+        e.editJob(a.getId(), "a@b.com", "s", a.getCategory().label(), 5, 1, 9, null);  // Edit round-trips the shown label
+        check(a.getCategory() == EmailJob.Category.FOLLOW_UP, "edit keeps the category");
+        boolean threw = false;
+        try { e.createJob(null, "a@b.com", "s", "Follow_Up_X", 5, 1, 9, null); } catch (IllegalArgumentException ex) { threw = true; }
+        check(threw, "unknown category rejected");
     }
 
     private static void engineUndo() {
@@ -308,15 +300,15 @@ public final class SelfTest {
             check(e.getJobs().length == 0 && e.getCurrentHour() == 8 && e.getDayCount() == 1 && e.getRunning() == null, "starts empty at Day 1 Hour 8");
             check(e.getProjectedExecutionOrder().length == 0 && e.getHeapIds().length == 0 && e.getIncomingQueueIds().length == 0, "empty order / heap / queue");
             check(e.getGraphNodes().length == 0 && e.getGraphEdges().length == 0 && e.getDependencyOrder().length == 0, "empty graph + DFS");
-            check(e.getHistory(true).length == 0 && e.getHistory(false).length == 0 && e.getGantt().length == 0, "empty history + gantt");
+            check(e.getHistory(true).length == 0 && e.getHistory(false).length == 0, "empty history");
             check(e.searchBySchedule(0, 23).length == 0 && e.searchByName("x").length == 0 && e.searchById("EM-101").length == 0, "searches on empty");
-            check(EmailSchedulerEngine.filterByStatus(e.getJobs(), "PENDING").length == 0 && e.optimizeKnapsack(10).selected().length == 0, "filter + knapsack on empty");
+            check(EmailSchedulerEngine.filterByStatus(e.getJobs(), "PENDING").length == 0, "filter on empty");
             check(e.isFinished() && e.getUndoSize() == 0 && e.getMetrics().totalJobs() == 0, "nothing to run, nothing to undo");
             boolean threw = false;
             try { e.undo(); } catch (IllegalStateException ex) { threw = true; }
             check(threw, "undo on empty is a clean error");
             e.stepHour(); e.stepHour(); // idle hours are fine
-            check(e.getCurrentHour() == 10 && e.getGantt().length == 1 && e.getGantt()[0].jobId() == null, "idle steps on empty system");
+            check(e.getCurrentHour() == 10 && e.getElapsedHours() == 2, "idle steps on empty system");
             e.createJob(null, "a@b.com", "s", "BILLING", 5, 1, 10, null);
             e.stepHour();
             check(e.getJob("EM-101").getStatus() == JobStatus.COMPLETED, "added job runs");
@@ -332,21 +324,21 @@ public final class SelfTest {
         e.reset();
         check(e.getJobs().length == 0 && e.getHeapIds().length == 0 && e.getIncomingQueueIds().length == 0 && e.searchBySchedule(0, 23).length == 0
                 && e.searchBySchedule(EmailJob.MANUAL, EmailJob.MANUAL).length == 0 && e.getGraphNodes().length == 0 && e.getHistory(true).length == 0
-                && e.getGantt().length == 0 && e.getUndoSize() == 0 && e.getRunning() == null && e.getCurrentHour() == 8 && e.getDayCount() == 1,
+                && e.getUndoSize() == 0 && e.getRunning() == null && e.getCurrentHour() == 8 && e.getDayCount() == 1,
                 "reset with PENDING/READY/RUNNING/COMPLETED/CANCELLED jobs wipes every structure");
         int[] sizes = e.getStructureSizes();
         int sizeSum = 0;
         for (int i = 0; i < sizes.length - 1; i++) sizeSum += sizes[i]; // last = bucket capacity, never 0
-        check(sizeSum == 0 && sizes[9] == 16 && e.getScheduleIndex().length == 0, "every structure size is 0 after reset");
+        check(sizeSum == 0 && sizes[8] == 16 && e.getScheduleIndex().length == 0, "every structure size is 0 after reset");
         for (int i = 0; i < 3; i++) e.loadPresets(); // 24 jobs: table rehashes past 16 buckets
         e.reset();
-        check(e.getStructureSizes()[9] == 16, "reset after growth: hash table back to 16 buckets, same as startup");
+        check(e.getStructureSizes()[8] == 16, "reset after growth: hash table back to 16 buckets, same as startup");
         e.loadPresets();
-        int[] z = e.getStructureSizes(); // hashTable, queue, heap, bst, V, E, undo, history, gantt
-        check(z[0] == 8 && z[1] == 8 && z[2] == 0 && z[3] == 0 && z[4] == 8 && z[5] == 2 && z[6] == 0 && z[7] == 9 && z[8] == 0, "live structure sizes after presets");
+        int[] z = e.getStructureSizes(); // hashTable, queue, heap, bst, V, E, undo, history, buckets
+        check(z[0] == 8 && z[1] == 8 && z[2] == 0 && z[3] == 0 && z[4] == 8 && z[5] == 2 && z[6] == 0 && z[7] == 9, "live structure sizes after presets");
         e.stepHour();
         z = e.getStructureSizes();
-        check(z[1] == 0 && z[3] == 8 && z[2] == 1 && z[8] == 1, "queue drained into BST/heap after one hour");
+        check(z[1] == 0 && z[3] == 8 && z[2] == 1, "queue drained into BST/heap after one hour");
         EmailJob[] idx = e.getScheduleIndex();
         boolean sortedByHour = idx.length == 8;
         for (int i = 1; i < idx.length; i++) sortedByHour &= idx[i - 1].getScheduledHour() <= idx[i].getScheduledHour();
@@ -485,7 +477,7 @@ public final class SelfTest {
         EmailJob mj = e.getJob("EM-108");
         check(mj.getStatus() == JobStatus.COMPLETED && mj.getStartHour() == 22 && mj.getFinishHour() == 25, "manual job wraps past midnight");
         check(e.getCurrentHour() == 1 && e.getDayCount() == 2 && e.now() == 25, "clock wrapped to Day 2 Hour 1");
-        check(e.getGantt().length > 0 && e.getElapsedHours() == 17, "gantt over elapsed hours");
+        check(e.getElapsedHours() == 17, "elapsed hours counted");
         // a job scheduled at an hour that already passed today runs tomorrow
         e.createJob(null, "a@b.com", "Tomorrow", "BILLING", 5, 1, 0, null);
         e.runAll();
@@ -493,15 +485,13 @@ public final class SelfTest {
         check(t.getStartHour() == 48 && t.getFinishHour() == 49 && e.getDayCount() == 3, "hour 0 job ran on Day 3 at 12:00 AM");
         String[] depOrder = e.getDependencyOrder();
         check(indexOf(depOrder, "EM-101") < indexOf(depOrder, "EM-102") && indexOf(depOrder, "EM-102") < indexOf(depOrder, "EM-103"), "preset DFS dependency order");
-        check(e.optimizeKnapsack(10).selected().length == 0, "nothing pending after run");
         check(ids(EmailSchedulerEngine.filterByStatus(e.getJobs(), "CANCELLED")).equals("EM-107"), "filter CANCELLED");
         e.reset();
         check(e.getCurrentHour() == 8 && e.getDayCount() == 1 && e.getElapsedHours() == 0 && e.getJobs().length == 0
-                && e.getHistory(true).length == 0 && e.getGantt().length == 0 && e.getRunning() == null, "reset erases everything");
+                && e.getHistory(true).length == 0 && e.getRunning() == null, "reset erases everything");
         e.loadPresets();
         check(e.getJobs()[0].getId().equals("EM-101"), "ids restart at EM-101 after reset");
         for (EmailJob r : e.getJobs()) check(r.getRemainingHours() == r.getDuration() && r.getStartHour() == -1 && r.getFinishHour() == -1, "fresh preset " + r.getId());
-        check(e.optimizeKnapsack(5).totalWeight() <= 5, "optimize respects budget");
     }
 
     private static int indexOf(String[] a, String s) {

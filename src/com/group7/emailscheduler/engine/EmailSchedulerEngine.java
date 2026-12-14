@@ -5,9 +5,7 @@ import com.group7.emailscheduler.dsa.EmailDependencyGraph;
 import com.group7.emailscheduler.dsa.EmailJobHashTable;
 import com.group7.emailscheduler.dsa.EmailMergeSorter;
 import com.group7.emailscheduler.dsa.EmailPriorityHeap;
-import com.group7.emailscheduler.dsa.EmailQuotaOptimizer;
 import com.group7.emailscheduler.dsa.ExecutionHistoryList;
-import com.group7.emailscheduler.dsa.GanttTimelineArray;
 import com.group7.emailscheduler.dsa.IncomingEmailQueue;
 import com.group7.emailscheduler.dsa.ScheduledTickBST;
 import com.group7.emailscheduler.dsa.UndoActionStack;
@@ -36,8 +34,8 @@ import java.util.NoSuchElementException;
  * IllegalStateException = operation not allowed in the current state.
  */
 public final class EmailSchedulerEngine {
-    /** Maximum simulated hours per session (Gantt capacity, about 20 days). */
-    public static final int MAX_HOURS = GanttTimelineArray.MAX_TICKS;
+    /** Maximum simulated hours per session (about 20 days). */
+    public static final int MAX_HOURS = 500;
     /** The clock starts at Hour 8 (8:00 AM) on Day 1, like a school/office workday. */
     public static final int START_HOUR = 8;
     /** Refusal for a non-empty recipient that is not shaped like johndoe@example.com. */
@@ -54,7 +52,6 @@ public final class EmailSchedulerEngine {
     private final UndoActionStack undoStack = new UndoActionStack();
     private final ExecutionHistoryList history = new ExecutionHistoryList();
     private final ScheduledTickBST hourIndex = new ScheduledTickBST();
-    private final GanttTimelineArray gantt = new GanttTimelineArray();
 
     /** All jobs in creation order (plain growable array, used for listing). */
     private EmailJob[] allJobs = new EmailJob[16];
@@ -62,7 +59,7 @@ public final class EmailSchedulerEngine {
 
     private int currentHour;   // clock hour 0-23
     private int dayCount;      // 1, 2, ...
-    private int elapsedHours;  // hours simulated since reset (Gantt index)
+    private int elapsedHours;  // hours simulated since reset (for the MAX_HOURS cap)
     private int nextIdNumber = FIRST_ID;
     private EmailJob running;
 
@@ -76,7 +73,7 @@ public final class EmailSchedulerEngine {
      * O(1) avg hash + O(V+E) DFS cycle check.
      *
      * @param id            optional explicit id (null/blank = auto "EM-###")
-     * @param category      TRANSACTIONAL | BILLING | NEWSLETTER | FOLLOW_UP
+     * @param category      Transactional | Billing | Newsletter | Follow Up (enum names like FOLLOW_UP also accepted)
      * @param scheduledHour clock hour 0-23 at which the job becomes due (Automatic), or {@link EmailJob#MANUAL}
      * @param dependsOn     optional prerequisite job id ("Requires")
      * @return the new job
@@ -327,7 +324,6 @@ public final class EmailSchedulerEngine {
 
         // (d) run one hour of work on the single core
         if (running != null) {
-            gantt.record(elapsedHours, running.getId());
             running.setRemainingHours(Math.max(0, running.getRemainingHours() - 1));
             // (e) finish, and unlock due dependents immediately
             if (running.getRemainingHours() == 0) {
@@ -344,8 +340,6 @@ public final class EmailSchedulerEngine {
                     }
                 }
             }
-        } else {
-            gantt.record(elapsedHours, null);
         }
         // (f) advance the clock; 23 wraps to 0 on the next day
         elapsedHours++;
@@ -361,8 +355,8 @@ public final class EmailSchedulerEngine {
     }
 
     /**
-     * Reset: erases every job and returns to a blank system. Clears all eight DSA structures
-     * (hash table, heap, BST, graph, FIFO queue, undo stack, Gantt array, history list), sets the
+     * Reset: erases every job and returns to a blank system. Clears all seven DSA structures
+     * (hash table, heap, BST, graph, FIFO queue, undo stack, history list), sets the
      * core IDLE, the next id back to EM-101 and the clock to Day 1, Hour 8. Does not reload presets.
      * O(capacity) for the array-backed structures, O(1) for the linked ones.
      */
@@ -374,7 +368,6 @@ public final class EmailSchedulerEngine {
         undoStack.clear();
         history.clear();
         hourIndex.clear();
-        gantt.clear();
         allJobs = new EmailJob[16];
         jobCount = 0;
         currentHour = START_HOUR;
@@ -447,21 +440,18 @@ public final class EmailSchedulerEngine {
     public synchronized int getUndoSize() { return undoStack.size(); }
 
     /**
-     * Live element count of every DSA structure, for the DSA Guide page. O(1) each.
-     * @return {hashTable, queue, heap, bst, graphVertices, graphEdges, undo, history, ganttSlots, hashBuckets}
+     * Live element count of every DSA structure (used by SelfTest). O(1) each.
+     * @return {hashTable, queue, heap, bst, graphVertices, graphEdges, undo, history, hashBuckets}
      */
     public synchronized int[] getStructureSizes() {
         return new int[] { table.size(), incoming.size(), readyHeap.size(), hourIndex.size(), graph.vertexIds().length,
-                graph.edgeCount(), undoStack.size(), history.size(), elapsedHours, table.capacity() };
+                graph.edgeCount(), undoStack.size(), history.size(), table.capacity() };
     }
 
     /** @return history oldest-first (forward) or newest-first (backward). O(n). */
     public synchronized ExecutionHistoryList.Entry[] getHistory(boolean forward) {
         return forward ? history.forward() : history.backward();
     }
-
-    /** @return Gantt segments for elapsed hours [0, elapsedHours); add the start time to get clock hours. O(T). */
-    public synchronized GanttTimelineArray.Segment[] getGantt() { return gantt.segments(elapsedHours); }
 
     /** Counts jobs per status. O(n). */
     public synchronized SimulationMetrics getMetrics() {
@@ -650,17 +640,6 @@ public final class EmailSchedulerEngine {
         return out;
     }
 
-    /** Knapsack over not-yet-started (PENDING / READY) jobs. O(n * budget). */
-    public synchronized EmailQuotaOptimizer.Result optimizeKnapsack(int budget) {
-        if (budget < 0 || budget > 1000) throw new IllegalArgumentException("budget must be 0-1000");
-        int n = 0;
-        for (int i = 0; i < jobCount; i++) if (notStarted(allJobs[i])) n++;
-        EmailJob[] pending = new EmailJob[n];
-        int k = 0;
-        for (int i = 0; i < jobCount; i++) if (notStarted(allJobs[i])) pending[k++] = allJobs[i];
-        return EmailQuotaOptimizer.optimize(pending, budget);
-    }
-
     // ------------------------------------------------------------------ helpers
 
     private EmailJob require(String id) {
@@ -745,10 +724,6 @@ public final class EmailSchedulerEngine {
         return j != null && j.getScheduledHour() >= from && j.getScheduledHour() <= to;
     }
 
-    private static boolean notStarted(EmailJob j) {
-        return j.getStatus() == JobStatus.PENDING || j.getStatus() == JobStatus.READY;
-    }
-
     /** Validates the editable fields. @return the parsed category. */
     private EmailJob.Category validate(String recipient, String subject, String category, int priority,
                                        int duration, int scheduledHour) {
@@ -783,11 +758,14 @@ public final class EmailSchedulerEngine {
         }
     }
 
+    /** Accepts the display label ("Follow Up") or the enum name ("FOLLOW_UP"), any case. O(categories). */
     private static EmailJob.Category parseCategory(String c) {
         if (c != null) {
-            for (EmailJob.Category cat : EmailJob.Category.values()) if (cat.name().equalsIgnoreCase(c.trim())) return cat;
+            for (EmailJob.Category cat : EmailJob.Category.values()) {
+                if (cat.name().equalsIgnoreCase(c.trim()) || cat.label().equalsIgnoreCase(c.trim())) return cat;
+            }
         }
-        throw new IllegalArgumentException("category must be TRANSACTIONAL, BILLING, NEWSLETTER or FOLLOW_UP");
+        throw new IllegalArgumentException("category must be Transactional, Billing, Newsletter or Follow Up");
     }
 
     private static String trimToNull(String s) {

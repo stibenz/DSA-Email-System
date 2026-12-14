@@ -5,19 +5,18 @@ below exists in the workspace. All data structures are written by hand with plai
 our own node classes. The scheduler uses no `java.util` collections, no external JARs, no
 threads of its own (no parallel processing) and runs as one local JVM (no distributed computing).
 
-Notation: **n** = jobs, **h** = BST height, **V / E** = graph vertices / edges, **W** = knapsack
-hour budget, **T** = simulated hours, **k / m** = number of matches returned, **q** = jobs in
-the arrival queue.
+Notation: **n** = jobs, **h** = BST height, **V / E** = graph vertices / edges,
+**k / m** = number of matches returned, **q** = jobs in the arrival queue.
 
 ---
 
 ## 0. Final DSA lineup (official rubric topics)
 
-The system uses **14 of the 16 official topics**. Each one solves a problem the user can see:
+The system uses **13 of the 16 official topics**. Each one solves a problem the user can see:
 
 | # | Rubric topic | Java class | Where you see it | Why it was chosen |
 |---|---|---|---|---|
-| 1 | **Arrays** | `GanttTimelineArray` (also backs the heap and the queue) | Gantt Chart | Hours are dense integers, so a direct index is O(1) with no search |
+| 1 | **Arrays** | `EmailPriorityHeap` (array heap), `IncomingEmailQueue` (circular array), the engine's `allJobs` array | Ready Max-Heap panel (`[0] EM-105` index chips), Incoming FIFO Queue | Index arithmetic (children at `2i+1`, `2i+2`; head/tail mod capacity) gives O(1) access with no pointers |
 | 2 | **Linked Lists** | `ExecutionHistoryList` (doubly linked); also hash chains, undo stack, adjacency lists | Activity History | O(1) append and walking both directions without copying |
 | 3 | **Stacks** | `UndoActionStack` | Undo button | Undo reverses the newest action first, which is exactly LIFO |
 | 4 | **Queues** | `IncomingEmailQueue` (circular array) | Incoming FIFO Queue panel | New jobs are indexed in arrival order; O(1) with no shifting |
@@ -29,16 +28,13 @@ The system uses **14 of the 16 official topics**. Each one solves a problem the 
 | 10 | **Heaps** | `EmailPriorityHeap` | Ready Max-Heap panel, Order column (NEXT, #2, ...) | O(log n) highest-priority pick instead of re-sorting each hour |
 | 11 | **Graphs** | `EmailDependencyGraph` | Dependency Graph (DAG) panel, Requires dropdown | Adjacency list is O(V + E), far smaller than a matrix |
 | 12 | **BFS / DFS** | `CycleDetector` (recursive 3-colour DFS) | "Circular dependency blocked" message, DFS dependency order | A back edge in DFS is exactly a cycle; one linear pass |
-| 13 | **Dynamic Programming** | `EmailQuotaOptimizer` (0/1 knapsack table) | Knapsack Quota Optimizer | Exact best subset in O(n·W) instead of O(2ⁿ) |
-| 14 | **Greedy Algorithms** | `EmailSchedulerEngine.stepHour` dispatch + `EmailPriorityHeap` | The job that becomes RUNNING (Dispatcher) | Priority-first is the scheduling policy; each choice is O(log n) |
+| 13 | **Greedy Algorithms** | `EmailSchedulerEngine.stepHour` dispatch + `EmailPriorityHeap` | The job that becomes RUNNING (Dispatcher) | Priority-first is the scheduling policy; each choice is O(log n) |
 
-**Not used: Dijkstra and MST (Prim / Kruskal).** Dependencies are unweighted "must finish first"
-edges, and each job has at most one prerequisite. There is no edge weight to minimise, no
-shortest path to find and no spanning tree to build, so forcing either algorithm in would add code
-with no visible purpose.
-
-Every topic above appears on the **DSA Guide** tab as a card with the Java class, its role, the
-justification, its Big-O and a live element count from `EmailSchedulerEngine.getStructureSizes()`.
+**Not used: Dijkstra, MST (Prim / Kruskal) and Dynamic Programming.** Dependencies are unweighted
+"must finish first" edges, and each job has at most one prerequisite. There is no edge weight to
+minimise, no shortest path to find and no spanning tree to build, so forcing either graph algorithm
+in would add code with no visible purpose. The Knapsack Quota Optimizer (the only DP feature) was
+removed from the UI together with the Gantt chart, so no DP code remains.
 
 ---
 
@@ -48,14 +44,15 @@ justification, its Big-O and a live element count from `EmailSchedulerEngine.get
  Swing desktop UI: com.group7.emailscheduler.ui (javax.swing / java.awt only, dark slate theme)
    MainFrame (1360×820 JFrame, CardLayout) · all engine calls on the Event Dispatch Thread
    SidebarPanel (WEST): 64px icon rail, widens to 225px on hover (javax.swing.Timer);
-                        brand logo = full System Reload · Group 7 · 4 nav buttons (Graphics2D VectorIcon)
+                        brand logo = full System Reload · Group 7 · 3 nav buttons (Graphics2D VectorIcon)
    TopNavbarPanel (NORTH, pinned): left = view badge · +1 Hr · Live · Run All · Undo (n) · Presets · Reset
                                    right = Status (IDLE / RUNNING (EM-xxx)) · Day • Hr clock · Up Next
+                                   ("EM-xxx — Subject"; just "EM-xxx" when the bar is too narrow)
    SchedulerViewPanel   summary · Add Email Job (Hide/Show) · search by ID / Schedule / Name ·
                         Filter by Status · Sort by · Run | Disable | Edit | Delete · 13-column JTable
-   LiveDsaToolsPanel    FIFO queue · Max-heap · DAG + DFS dependency order · Schedule BST · Gantt · Knapsack
-   HistoryViewPanel     Activity History (ExecutionHistoryList, oldest/newest first)
-   DsaGuidePanel        one card per rubric topic, live count from engine.getStructureSizes()
+   LiveDsaToolsPanel    FIFO queue · Max-heap · DAG + DFS dependency order · Schedule BST
+   HistoryViewPanel     Activity History (ExecutionHistoryList, oldest/newest first);
+                        Subject and Details word-wrap (rows grow), so no cell is cut with "..."
    EditJobDialog (modal) · warnings for blocked actions in JOptionPane · results in the bottom bar
         │  direct Java method calls
         ▼
@@ -64,7 +61,7 @@ justification, its Big-O and a live element count from `EmailSchedulerEngine.get
    IncomingEmailQueue ──drain──► ScheduledTickBST ──promote due──► EmailPriorityHeap ──dispatch──► running job
    EmailJobHashTable (id → job)        EmailDependencyGraph + CycleDetector (Requires / DFS)
    UndoActionStack (Undo)              ExecutionHistoryList (Activity History view)
-   GanttTimelineArray (Gantt)          EmailMergeSorter (Sort)   EmailQuotaOptimizer (Knapsack)
+   EmailMergeSorter (Sort)
 ```
 
 **Clock.** Time is counted in whole hours. The engine keeps `currentHour` (0–23) and `dayCount`
@@ -108,10 +105,10 @@ stepHour():
         running ← next; RUNNING
         if next.startHour = -1: next.startHour ← now()                    // set once, never overwritten
         history "STARTED"
-  (d) if running: gantt.record(elapsedHours, id); remainingHours ← max(0, remainingHours − 1)
+  (d) if running: remainingHours ← max(0, remainingHours − 1)
         if remainingHours = 0: COMPLETED; finishHour ← now() + 1; history "COMPLETED"
              for d in graph.dependentsOf(id): if d PENDING and due → READY, heap.insert(d)
-      else gantt.record(elapsedHours, IDLE)                               // idle hours are allowed
+      // otherwise the hour passes idle, which is allowed
   (f) elapsedHours++; currentHour++; if currentHour = 24: currentHour ← 0; dayCount++
 ```
 
@@ -139,7 +136,7 @@ Live Clock and **Advance +1 Hour** keep stepping even when the system is idle.
 | Edit | `editJob` | DFS-checked edge swap, BST re-key, heap re-insert, undo push, history `EDITED` |
 | Delete | `deleteJob` | removed from hash table, job list, queue, BST, heap and graph; undo push; history `DELETED` (refused while another job requires it) |
 | Filter by Status | `EmailSchedulerEngine.filterByStatus` (Scheduler view toolbar) | none: it reads a copy of the list |
-| Reset | `reset` (navbar Reset after a confirmation dialog, or the brand logo's System Reload) | calls `clear()` on all eight structures; core IDLE; next id EM-101; clock Day 1, Hour 8 |
+| Reset | `reset` (navbar Reset after a confirmation dialog, or the brand logo's System Reload) | calls `clear()` on all seven structures; core IDLE; next id EM-101; clock Day 1, Hour 8 |
 | Load Presets | `loadPresets` (navbar Presets) | 8 `createJob` calls, then the presets' undo records are popped; history `PRESETS` |
 
 **Startup, Reset and Load Presets.**
@@ -160,7 +157,7 @@ Live Clock and **Advance +1 Hour** keep stepping even when the system is idle.
   popped, and the user's earlier undo records stay intact.
 
 Every structure works correctly when it is empty: the heap projection, the BST walks, the DFS,
-the Gantt compression, the history walks, the knapsack and the filter all return empty results.
+the history walks and the filter all return empty results.
 `SelfTest.emptySystem` checks this at startup and again after Reset, including idle steps on an
 empty system.
 
@@ -225,7 +222,7 @@ one chain). `rehash`, `values`: O(n + capacity). Space: O(n + capacity).
 
 ### 2.2 Binary max-heap (priority queue): `EmailPriorityHeap`
 **File:** `dsa/EmailPriorityHeap.java`
-**Rubric topics:** Heaps, Greedy Algorithms
+**Rubric topics:** Heaps, Greedy Algorithms, Arrays
 
 **Role.** Holds the READY jobs. On each dispatch the single core takes `extractMax()`. Order:
 higher **priority** first, then earlier **scheduledHour**, then smaller **id** (`higher(a, b)`).
@@ -346,7 +343,7 @@ It serves two purposes:
 * **Search by Schedule**: `searchBySchedule(from, to)` uses `rangeQuery`, and `"manual"` maps to `-1`.
 * **Execution order prediction**: `getProjectedExecutionOrder` builds a *scratch* BST of the scheduled
   PENDING jobs and reads it in order starting from the current hour, wrapping past midnight.
-  See §2.13.
+  See §2.11.
 
 **Why this structure.** Both uses are ordered-key queries: one exact hour, or a range of hours.
 A BST finds an exact hour in O(h + k) and a range in O(h + m), with results already sorted.
@@ -440,8 +437,8 @@ for the colours and the recursion depth.
 **File:** `dsa/EmailMergeSorter.java`
 **Rubric topics:** Sorting, Recursion
 
-**Role.** The Scheduler view's **Sort by** control. **Execution Order (Next Up)** is the default and
-uses key `"order"`, which sorts by the predictor's `executionOrder` rank (see §2.13). The other
+**Role.** The Scheduler view's **Sort by** control. **Default Order** is the default and
+uses key `"order"`, which sorts by the predictor's `executionOrder` rank (see §2.11). The other
 choices are Job ID, Priority (High to Low) and Schedule Hour. `SchedulerViewPanel` runs it after the search and before Filter by Status.
 It always sorts a copy, so the engine's job list and the heap are never reordered.
 
@@ -459,52 +456,7 @@ merge: copy a[lo..hi] to buf; take from the right half only if strictly smaller 
 **Complexity.** O(n log n) time in the best, average and worst case. O(n) extra space for the
 buffer, plus O(log n) recursion.
 
-### 2.10 Dynamic programming, 0/1 knapsack: `EmailQuotaOptimizer`
-**File:** `dsa/EmailQuotaOptimizer.java`
-**Rubric topics:** Dynamic Programming
-
-**Role.** The **Knapsack Quota Optimizer** panel. Given an hour budget W, it chooses the set of
-not-yet-started jobs (PENDING or READY) with the largest total **priority** (value) whose total
-**duration** (weight) fits in W.
-
-**Why this algorithm.** Trying every subset takes O(2ⁿ). A greedy choice by priority/duration
-ratio is not optimal for 0/1 choices. The DP table finds the exact optimum in pseudo-polynomial
-O(n·W), and backtracking through the table recovers which jobs were chosen.
-
-**Pseudocode:**
-```
-dp[0][w] = 0
-for i in 1..n: wt ← duration_i, val ← priority_i
-  for w in 0..W:
-    dp[i][w] ← dp[i-1][w]
-    if wt ≤ w: dp[i][w] ← max(dp[i][w], dp[i-1][w-wt] + val)
-backtrack: w ← W; for i = n..1: if dp[i][w] ≠ dp[i-1][w]: take job i; w -= wt_i
-```
-**Complexity.** O(n·W) time and space. The table returned to the UI is capped at 30 × 101 cells.
-
-### 2.11 Fixed-size array timeline: `GanttTimelineArray`
-**File:** `dsa/GanttTimelineArray.java`
-**Rubric topics:** Arrays
-
-**Role.** The **Gantt chart**. `slots[t]` is the job that ran during the t-th simulated hour
-since reset (`elapsedHours`), or IDLE. The UI labels the axis with clock hours
-`(START_HOUR + t) mod 24`. Its capacity of 500 is also the session limit
-(`EmailSchedulerEngine.MAX_HOURS`, about 20 days). `segments()` compresses runs of consecutive
-identical slots into bars.
-
-**Why this structure.** Hours are dense integers starting at 0, so direct array indexing gives
-O(1) recording with no hashing or search. Merging equal neighbouring slots into bars for
-drawing is one linear pass.
-
-**Pseudocode:**
-```
-record(t, id): slots[t] ← id
-segments(upTo): start ← 0
-  for t in 1..upTo: if t = upTo or slots[t] ≠ slots[t-1]: emit (slots[start], start, t); start ← t
-```
-**Complexity.** `record` and `get`: O(1). `segments`: O(T). Space: O(MAX_TICKS) = O(500).
-
-### 2.12 Linear search / predicate filtering: Filter by Status, `EmailSchedulerEngine.filterByStatus`
+### 2.10 Linear search / predicate filtering: Filter by Status, `EmailSchedulerEngine.filterByStatus`
 **File:** `engine/EmailSchedulerEngine.java` (static method `filterByStatus(EmailJob[] jobs, String status)`)
 **Rubric topics:** Searching (linear search)
 
@@ -537,7 +489,7 @@ filterByStatus(jobs, status):
 **Complexity.** O(n) time. O(k) extra space for the k matches. It is stable, so the
 search and sort order is preserved.
 
-### 2.13 Execution Sequence Predictor ("Sort by Order"), `EmailSchedulerEngine.getProjectedExecutionOrder`
+### 2.11 Execution Sequence Predictor ("Sort by Order"), `EmailSchedulerEngine.getProjectedExecutionOrder`
 **File:** `engine/EmailSchedulerEngine.java` (`getProjectedExecutionOrder()` and the private helper `insertionSort`)
 **Rubric topics:** Heaps, Trees, Sorting (supporting the Order column)
 
@@ -545,8 +497,8 @@ search and sort order is preserved.
 an `executionOrder` rank (1 = first) and an `orderLabel`, read directly by the Swing views:
 * the **Order** column pills: ▶ NOW, NEXT, #2, #3, …, then muted labels such as "Sched Hr 10",
   "After EM-101", "Manual" and "—";
-* the navbar readout **Status: RUNNING (EM-xxx)** and **Up Next: EM-xxx** (the job labelled NEXT);
-* the default **Sort by → Execution Order (Next Up)**, which is `EmailMergeSorter` with key `"order"`.
+* the navbar readout **Status: RUNNING (EM-xxx)** and **Up Next: EM-xxx — Subject** (the job labelled NEXT);
+* the default **Sort by → Default Order**, which is `EmailMergeSorter` with key `"order"`.
 
 It is recomputed on every UI refresh, so it updates automatically after an hour step, a new
 job, an edit, Disable, Delete, Undo or a manual bypass Run. The prediction is read-only: the
@@ -594,7 +546,7 @@ getProjectedExecutionOrder():
 O(n + t) insertion sorts (t = out-of-order pairs, usually tiny). Overall **O(n log n + n·h)**
 time and O(n) extra space. `isFinished` and the live structures are unaffected.
 
-### 2.14 Supporting algorithms outside `dsa/`
+### 2.12 Supporting algorithms outside `dsa/`
 * **Prerequisite-chain walk**, `EmailSchedulerEngine.waitsOnManualRun`. Each job has at most one
   parent, so the ancestors of a job form a single chain. `isFinished()` follows `dependsOn` links
   upward in O(depth) per job. The walk always ends because `CycleDetector` keeps the graph acyclic.
@@ -612,7 +564,7 @@ time and O(n) extra space. `isFinished` and the live structures are unaffected.
   on subject or recipient, O(n·L) where L is the text length. A substring match cannot use the
   hash table or the BST, so a scan is the honest choice here.
 
-### 2.15 Greedy dispatch: `EmailSchedulerEngine.stepHour` with `EmailPriorityHeap`
+### 2.13 Greedy dispatch: `EmailSchedulerEngine.stepHour` with `EmailPriorityHeap`
 **File:** `engine/EmailSchedulerEngine.java` (step (c), "GREEDY dispatch")
 **Rubric topics:** Greedy Algorithms, Heaps
 
@@ -622,9 +574,7 @@ looks ahead and never revisits a choice (non-preemptive). This is the job the na
 RUNNING and the Order column marks `NOW`.
 
 **Why this algorithm.** "Highest priority first" *is* the scheduling policy, so a greedy rule
-expresses it directly, and the heap makes each choice O(log n). The Knapsack Quota Optimizer
-(2.10) shows where greedy is not enough: for a fixed hour budget, the best subset needs dynamic
-programming.
+expresses it directly, and the heap makes each choice O(log n).
 
 **Pseudocode:**
 ```
@@ -650,11 +600,9 @@ while running = null and readyHeap not empty:
 | 7 | Adjacency-list digraph | `EmailDependencyGraph` | addVertex / addEdge / dependentsOf / removeVertex | O(V) / O(V + deg) / O(V + deg) / O(V² + E) | O(V + E) |
 | 8 | DFS (3-colour), dependency order | `CycleDetector` | wouldCreateCycle / dependencyOrder | O(V + E) | O(V) |
 | 9 | Merge sort (stable) | `EmailMergeSorter` | sort | O(n log n) | O(n) |
-| 10 | 0/1 knapsack DP | `EmailQuotaOptimizer` | optimize | O(n·W) | O(n·W) |
-| 11 | Fixed timeline array | `GanttTimelineArray` | record / segments | O(1) / O(T) | O(500) |
-| 12 | Linear search / predicate filter | `EmailSchedulerEngine.filterByStatus` | Filter by Status | O(n) | O(k) |
-| 13 | Execution order predictor (heap copy-extraction + BST in-order + insertion sort) | `EmailSchedulerEngine.getProjectedExecutionOrder` | Sort by Order / Up Next | O(n log n + n·h) | O(n) |
-| 14 | Greedy dispatch | `EmailSchedulerEngine.stepHour` | extractMax per idle hour | O(log n) | O(1) |
+| 10 | Linear search / predicate filter | `EmailSchedulerEngine.filterByStatus` | Filter by Status | O(n) | O(k) |
+| 11 | Execution order predictor (heap copy-extraction + BST in-order + insertion sort) | `EmailSchedulerEngine.getProjectedExecutionOrder` | Sort by Order / Up Next | O(n log n + n·h) | O(n) |
+| 12 | Greedy dispatch | `EmailSchedulerEngine.stepHour` | extractMax per idle hour | O(log n) | O(1) |
 
 **Engine operations** (`EmailSchedulerEngine`):
 
@@ -671,7 +619,6 @@ while running = null and readyHeap not empty:
 | `searchById` / `searchBySchedule` / `searchByName` | O(1) avg / O(h + m + q) / O(n·L) |
 | `sortJobs` / `filterByStatus` | O(n log n) / O(n) |
 | `getProjectedExecutionOrder` (every UI refresh) | O(n log n + n·h) |
-| `optimize` | O(n·W) |
 
 ---
 
